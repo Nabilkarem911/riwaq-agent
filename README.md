@@ -46,20 +46,29 @@ real DIDs or credits, mirroring the documented Terminal 3 semantics
 (owner-signed scoped grant, yes/no check billed to the agent, 403 for
 anything not delegated).
 
-## Go live (owner steps)
-
-Live mode needs credentials only the owner can claim:
+## Go live (one command)
 
 1. Claim a developer key + test credits (self-serve, no approval wait):
    https://docs.terminal3.io/developers/adk/get-started/prerequisites/request-test-tokens
-2. Create an organisation and an org-owned agent (Riwaq), fund it with
-   5 credits from the owner balance:
-   https://docs.terminal3.io/developers/adk/get-started/create-organisation
-3. Register the vault contract and note its contract id.
-4. Export `T3N_API_KEY`, `AGENT_API_KEY`, `RIWAQ_CONTRACT_ID`
-   (see `.env.example` — never commit real keys), then `npm run demo`
-   runs the same flow live on testnet: owner authenticates, signs the
-   scoped grant with `updateMemberDelegation`, Riwaq `check`s via `invoke()`.
+2. Run provisioning with the key in the environment only (never committed,
+   never printed):
+
+```bash
+npm install
+T3N_API_KEY=<owner key> npm run go-live
+```
+
+`src/go-live.ts` authenticates the owner, creates the organisation and the
+agent Riwaq, funds Riwaq with 5 credits (`RIWAQ_FUND_CREDITS` to change),
+registers the vault contract (`contracts/agent_vault_starter.wasm`, built
+from Terminal 3's Apache-2.0 agent-vault-starter), creates the vault map,
+stores a fictional demo record, signs the read-only `check` delegation
+(30 days, no egress), and runs a live `invoke()` check billed to Riwaq.
+It prints only the owner/organisation/agent DIDs, the contract id, and the
+check answers. The minted agent API key stays in memory for that run;
+re-running mints a fresh organisation/agent unless `RIWAQ_ORG_DID`,
+`RIWAQ_AGENT_DID`, `AGENT_API_KEY`, and `RIWAQ_CONTRACT_ID` are set.
+
 
 ## Run Riwaq itself
 
@@ -75,6 +84,8 @@ python3 agent.py status
 - `src/governance.ts` — delegation policy: delegable vs human-only actions
 - `src/terminal3.ts` — live SDK client + labeled simulation client
 - `src/demo.ts` — end-to-end governance demo
+- `src/go-live.ts` — one-command live provisioning (owner key from env only)
+- `contracts/agent_vault_starter.wasm` — vault contract built from Terminal 3's agent-vault-starter (Apache-2.0)
 - `tests/governance.test.ts` — boundary tests
 - `riwaq/agent.py` — the living agent (memory, world, Wanas, dreams,
   research lab, opportunity radar, earnings ledger)
