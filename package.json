@@ -1,7 +1,7 @@
 {
   "name": "riwaq-governed-agent",
   "version": "0.1.0",
-  "description": "Riwaq — a governed living agent on Terminal 3: scoped delegation, human-held key, no autonomous spending or submission",
+  "description": "Riwaq \u2014 a governed living agent on Terminal 3: scoped delegation, human-held key, no autonomous spending or submission",
   "main": "index.js",
   "directories": {
     "test": "tests"
@@ -9,7 +9,8 @@
   "scripts": {
     "test": "tsx --test tests/governance.test.ts",
     "demo": "tsx src/demo.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "go-live": "tsx src/go-live.ts"
   },
   "keywords": [],
   "author": "",
