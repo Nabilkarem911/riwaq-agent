@@ -1,0 +1,27 @@
+{
+  "name": "riwaq-governed-agent",
+  "version": "0.1.0",
+  "description": "Riwaq — a governed living agent on Terminal 3: scoped delegation, human-held key, no autonomous spending or submission",
+  "main": "index.js",
+  "directories": {
+    "test": "tests"
+  },
+  "scripts": {
+    "test": "tsx --test tests/governance.test.ts",
+    "demo": "tsx src/demo.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "@terminal3/t3n-sdk": "^5.49.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2"
+  },
+  "private": "true",
+  "type": "module"
+}
