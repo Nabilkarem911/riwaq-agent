@@ -27,7 +27,7 @@ This repository integrates that governance model with the
 
 ## Evidence
 
-- 56 live pulses of the running agent, 225 passing tests in the full
+- 57 live pulses of the running agent, 225 passing tests in the full
   codebase, a public world page, and an opportunity radar that rejected
   expired grants, aggregator pages, and ineligible programs before drafting.
 - This repo ships the full agent (`riwaq/agent.py`, Python stdlib + SQLite,
@@ -93,3 +93,17 @@ python3 agent.py status
 ## License
 
 MIT
+
+## Live deployment (2026-12-21)
+
+Provisioned live on Terminal 3 testnet:
+
+- Owner DID: `did:t3n:6226d88c96012637d5a0f4568b8bc420c36e3fac`
+- Organisation DID: `did:t3n:a069a668116d5c76173a80735510cb9fb6bd1b78`
+- Riwaq agent DID: `did:t3n:a48f1fb153aa6848390cb6cd5d68687cf66d5233`
+- Riwaq funded with 5 credits from the owner balance; vault contract registered;
+  owner signed a read-only `check` delegation (30 days, no egress); live
+  `invoke()` check answers billed to Riwaq: `{kyc_verified: true, min_age: true}`.
+- DoraHacks submission: https://dorahacks.io/build/55792
+- Public world page: https://muse.ai/s/lm-riwq-xhe70xkqxqnxoxdv/sCAwkaiJkI8djVKb7iOmgGs3eLJ7M3GCvQuDX9fjPuc
+- Demo video: https://raw.githubusercontent.com/Nabilkarem911/riwaq-agent/main/demo/riwaq-terminal3-demo.mp4
