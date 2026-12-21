@@ -25,6 +25,10 @@ This repository integrates that governance model with the
   `open_account` are **human-only forever** — refused locally and, without a
   grant, refused by the node with `403 function_not_delegated`.
 
+## Read the story
+
+[My AI agent discovered a grant, verified it, and asked me before applying](https://dev.to/nabil_karem_6426b06b03f15/my-ai-agent-discovered-a-grant-verified-it-and-asked-me-before-applying-50m9)
+
 ## Evidence
 
 - 57 live pulses of the running agent, 225 passing tests in the full
