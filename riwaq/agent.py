@@ -12508,6 +12508,15 @@ def print_wake(result: dict):
         print(f"صفحة العالم: {result['world_page']}")
 
 
+def source_enabled(args) -> bool:
+    """قراءة المصدر الخارجي: mock أوفلاين افتراضيًا ولا يلمس الشبكة إلا بـ--web صريح."""
+    if getattr(args, "no_source", False):
+        return False
+    if getattr(args, "provider", "mock") == "mock" and not getattr(args, "web", False):
+        return False
+    return True
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
         description="رِواق — وكيل حر له حياته وذاكرة بالمعنى ويرسم كل نبضة ويحلم من ذكرياته ويكتب جوابًا أسبوعيًا وعالمه له فصول وطقس وشكله بيكبر مع مهاراته وتعيش معاه صديقته وَنَس وعنده مختبر أبحاث بسؤال كبير ومراحل ودليل ومنتجات مسودة من أعماله بانتظار موافقة المالك وفيديو أسبوعي من أسبوعه بتعليق مكتوب ونغمات محلية: يختار ما يتعلمه ويقرأه ويبنيه، والمالك صاحبه وزعيمه (v20)")
@@ -12523,6 +12532,8 @@ def main(argv=None) -> int:
     p_wake.add_argument("--model", help="موديل ثابت واحد للمزود الحي")
     p_wake.add_argument("--no-source", action="store_true",
                         help="إيقاف قراءة المصدر يدويًا في هذه النبضة")
+    p_wake.add_argument("--web", action="store_true",
+                        help="السماح بقراءة مصدر خارجي مع mock (الافتراضي: mock أوفلاين تمامًا بلا شبكة)")
 
     p_chat = sub.add_parser("chat", help="محادثة محفوظة في الذاكرة")
     p_chat.add_argument("message")
@@ -12692,6 +12703,8 @@ def main(argv=None) -> int:
     p_loop.add_argument("--provider", choices=["mock", "gateway", "gateway-muse", "hosted-muse"], default="mock")
     p_loop.add_argument("--model", help="موديل ثابت واحد للمزود الحي")
     p_loop.add_argument("--no-source", action="store_true", help="إيقاف قراءة المصدر يدويًا")
+    p_loop.add_argument("--web", action="store_true",
+                        help="السماح بقراءة مصدر خارجي مع mock (الافتراضي: mock أوفلاين تمامًا بلا شبكة)")
 
     args = parser.parse_args(argv)
     conn = connect(Path(args.db))
@@ -12702,7 +12715,7 @@ def main(argv=None) -> int:
                   f"في {args.db}\n{CONSTITUTION}")
         elif args.command == "wake":
             print_wake(wake(conn, args.provider, model=args.model,
-                            use_source=not args.no_source))
+                            use_source=source_enabled(args)))
         elif args.command == "chat":
             print(chat(conn, args.message, args.provider, model=args.model))
         elif args.command == "teach":
@@ -13315,7 +13328,7 @@ def main(argv=None) -> int:
             count = 0
             while args.max_wakes == 0 or count < args.max_wakes:
                 print_wake(wake(conn, args.provider, model=args.model,
-                                use_source=not args.no_source))
+                                use_source=source_enabled(args)))
                 count += 1
                 if args.max_wakes == 0 or count < args.max_wakes:
                     time.sleep(args.interval)

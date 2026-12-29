@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { access, readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import {
   NODE_URLS,
@@ -13,6 +13,7 @@ import {
   toBaseUnits,
 } from "@terminal3/t3n-sdk";
 import { buildRiwaqGrants } from "./governance.js";
+import { buildCheckInput } from "./terminal3.js";
 
 /**
  * One-command live provisioning for Riwaq on Terminal 3.
@@ -21,9 +22,18 @@ import { buildRiwaqGrants } from "./governance.js";
  *
  * The owner key is read from the environment only: never printed, never
  * written to a file. The agent API key minted during provisioning is kept
- * in memory for this run's check and is not printed either — re-running
- * mints a fresh organisation/agent unless the resume variables below are
- * set (RIWAQ_ORG_DID + AGENT_API_KEY + RIWAQ_CONTRACT_ID).
+ * in memory for this run's check and is not printed either.
+ *
+ * Re-provisioning guard: a successful run records the minted DIDs and
+ * contract id (no keys) in `.riwaq-provisioning.json` (git-ignored). A
+ * later run refuses to mint a fresh organisation/agent or spend more
+ * credits unless either all resume variables are set (RIWAQ_ORG_DID +
+ * RIWAQ_AGENT_DID + AGENT_API_KEY + RIWAQ_CONTRACT_ID) or the owner
+ * explicitly opts in with RIWAQ_ALLOW_FRESH_PROVISIONING=1. Partial
+ * resume variables are refused outright — they would silently mint the
+ * missing pieces. On a resumed run the agent is not re-funded and the
+ * demo record is not re-stored unless RIWAQ_FUND_CREDITS /
+ * RIWAQ_STORE_DEMO_RECORD=1 say so explicitly.
  *
  * Steps: authenticate owner -> create organisation -> create agent Riwaq
  * -> fund agent from owner credits -> register vault contract -> create
@@ -45,6 +55,41 @@ const t3Env = env.T3N_ENV === "production" ? "production" : "testnet";
 const baseUrl = env.T3N_BASE_URL ?? NODE_URLS[t3Env];
 const contractVersion = env.RIWAQ_CONTRACT_VERSION ?? "0.1.0";
 const fundCredits = Number(env.RIWAQ_FUND_CREDITS ?? "5");
+const statePath = fileURLToPath(
+  new URL("../.riwaq-provisioning.json", import.meta.url),
+);
+const resumeVars = [
+  "RIWAQ_ORG_DID",
+  "RIWAQ_AGENT_DID",
+  "AGENT_API_KEY",
+  "RIWAQ_CONTRACT_ID",
+] as const;
+const resumeSet = resumeVars.filter((k) => env[k]);
+const resumed = resumeSet.length === resumeVars.length;
+if (resumeSet.length > 0 && !resumed) {
+  console.error(
+    `Partial resume variables (${resumeSet.join(", ")}). Set all of ` +
+      `${resumeVars.join(", ")} to resume, or none for fresh provisioning ` +
+      `with RIWAQ_ALLOW_FRESH_PROVISIONING=1. Refusing to mint silently.`,
+  );
+  process.exit(2);
+}
+
+async function guardFreshProvisioning(): Promise<void> {
+  if (resumed || env.RIWAQ_ALLOW_FRESH_PROVISIONING === "1") return;
+  try {
+    await access(statePath);
+  } catch {
+    return; // no prior provisioning recorded
+  }
+  console.error(
+    "A previous provisioning is recorded in .riwaq-provisioning.json. " +
+      "Refusing to mint a fresh organisation/agent and spend credits again. " +
+      `Resume with ${resumeVars.join(" + ")}, or set ` +
+      "RIWAQ_ALLOW_FRESH_PROVISIONING=1 if a fresh one is really intended.",
+  );
+  process.exit(2);
+}
 
 // Fictional demo record (Terminal 3 agent-vault-starter example shape).
 // No real personal data is ever stored by this script.
@@ -85,6 +130,7 @@ const demoRecord = {
 };
 
 async function main(): Promise<void> {
+  await guardFreshProvisioning();
   const address = eth_get_address(ownerKey!);
   const client = new T3nClient({
     baseUrl,
@@ -113,10 +159,14 @@ async function main(): Promise<void> {
   }
   console.log(`Riwaq DID: ${agentDid}`);
 
-  await client.fundAgent(agentDid, toBaseUnits(fundCredits), {
-    note: "Riwaq initial funding",
-  });
-  console.log(`funded Riwaq with ${fundCredits} credits from owner balance`);
+  if (!resumed || env.RIWAQ_FUND_CREDITS) {
+    await client.fundAgent(agentDid, toBaseUnits(fundCredits), {
+      note: "Riwaq initial funding",
+    });
+    console.log(`funded Riwaq with ${fundCredits} credits from owner balance`);
+  } else {
+    console.log("resumed run: agent not re-funded (set RIWAQ_FUND_CREDITS to fund)");
+  }
 
   const tenant = new TenantClient({ t3n: client, baseUrl, tenantDid: ownerDid });
   let contractId = env.RIWAQ_CONTRACT_ID;
@@ -146,13 +196,17 @@ async function main(): Promise<void> {
     console.log("vault map created (contract-only read/write)");
   }
 
-  await client.executeAndDecode({
-    contract_id: contractId,
-    contract_version: contractVersion,
-    function_name: "store",
-    input: demoRecord,
-  });
-  console.log("owner stored fictional demo record");
+  if (!resumed || env.RIWAQ_STORE_DEMO_RECORD === "1") {
+    await client.executeAndDecode({
+      contract_id: contractId,
+      contract_version: contractVersion,
+      function_name: "store",
+      input: demoRecord,
+    });
+    console.log("owner stored fictional demo record");
+  } else {
+    console.log("resumed run: demo record not re-stored");
+  }
 
   await client.updateMemberDelegation(
     buildRiwaqGrants({ agentDid, contractId }),
@@ -168,10 +222,20 @@ async function main(): Promise<void> {
       contract_version: contractVersion,
       function_name: "check",
       pii_did: ownerDid,
-      input: { rules: { kyc_verified: true, min_age: 18 } },
+      input: buildCheckInput({ kyc_verified: true, min_age: 18 }),
     },
   });
   console.log(`Riwaq check answers: ${JSON.stringify(result)}`);
+  await writeFile(
+    statePath,
+    JSON.stringify(
+      { ownerDid, orgDid, agentDid, contractId, contractVersion },
+      null,
+      2,
+    ) + "\n",
+    "utf8",
+  );
+  console.log("recorded provisioning state (DIDs + contract only, no keys)");
   console.log("live provisioning complete");
 }
 

@@ -55,7 +55,7 @@ export interface RiwaqGrantOptions {
 export function buildRiwaqGrants(opts: RiwaqGrantOptions): BoundGrant[] {
   const now = opts.nowSecs ?? Math.floor(Date.now() / 1000);
   const validDays = opts.validDays ?? 30;
-  const base = {
+  const base: Omit<BoundGrant, "function"> = {
     grantee: opts.agentDid,
     contract_id: opts.contractId ?? RIWAQ_CONTRACT,
     scopes: readOnlyScopes(["owner/earnings", "owner/opportunities"]),
@@ -65,7 +65,7 @@ export function buildRiwaqGrants(opts: RiwaqGrantOptions): BoundGrant[] {
       valid_until_secs: now + validDays * 24 * 60 * 60,
     },
   };
-  return fanOutGrant(base as never, [...DELEGABLE_FUNCTIONS]) as BoundGrant[];
+  return fanOutGrant<BoundGrant>(base, [...DELEGABLE_FUNCTIONS]);
 }
 
 /** Local pre-flight mirror of the node-side check, for clear UX errors. */

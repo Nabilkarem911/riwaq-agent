@@ -1,0 +1,10 @@
+agent_vault_starter.wasm
+========================
+
+This WebAssembly contract binary was built from Terminal 3's
+agent-vault-starter project, which is licensed under the Apache
+License, Version 2.0. The full license text is in
+LICENSE-APACHE-2.0 next to this file.
+
+The rest of this repository is licensed under the MIT License
+(see ../LICENSE), except where a file says otherwise.

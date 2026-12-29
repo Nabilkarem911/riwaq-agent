@@ -8,6 +8,7 @@ import {
   loadWasmComponent,
   metamask_sign,
   resolveTrustAnchor,
+  type InvokeOptions,
 } from "@terminal3/t3n-sdk";
 import { assertDelegable, buildRiwaqGrants } from "./governance.js";
 
@@ -26,8 +27,42 @@ import { assertDelegable, buildRiwaqGrants } from "./governance.js";
  * the governance flow can be tested end to end without credentials.
  */
 
+/**
+ * The vault contract's `check` input schema — the single source of truth
+ * shared by the live client and go-live provisioning. This is the shape
+ * proven against the deployed contract on 2026-12-21, which answered
+ * `{kyc_verified: true, min_age: true}` for exactly this input.
+ */
+export interface CheckRules {
+  kyc_verified?: boolean;
+  min_age?: number;
+}
+
+export function buildCheckInput(rules: CheckRules): { rules: CheckRules } {
+  const clean: CheckRules = {};
+  if (rules.kyc_verified !== undefined) {
+    if (typeof rules.kyc_verified !== "boolean") {
+      throw new Error("check rule kyc_verified must be a boolean");
+    }
+    clean.kyc_verified = rules.kyc_verified;
+  }
+  if (rules.min_age !== undefined) {
+    if (!Number.isInteger(rules.min_age) || rules.min_age < 0 || rules.min_age > 150) {
+      throw new Error("check rule min_age must be an integer between 0 and 150");
+    }
+    clean.min_age = rules.min_age;
+  }
+  if (Object.keys(clean).length === 0) {
+    throw new Error("check needs at least one rule (kyc_verified and/or min_age)");
+  }
+  return { rules: clean };
+}
+
 export interface CheckResult {
+  /** True only when every requested rule passed. */
   answer: boolean;
+  /** Per-rule yes/no answers. Never raw private data. */
+  answers: Record<string, boolean>;
   billedTo: "agent";
   mode: "live" | "simulation";
 }
@@ -38,8 +73,8 @@ export interface RiwaqTerminal3 {
   agentDid(): Promise<string>;
   /** Owner signs the scoped, read-only, time-boxed grant for Riwaq. */
   grantRiwaqCheck(): Promise<void>;
-  /** Riwaq asks the vault a yes/no question. Never returns raw data. */
-  check(question: string): Promise<CheckResult>;
+  /** Riwaq asks the vault yes/no rule checks. Never returns raw data. */
+  check(rules: CheckRules): Promise<CheckResult>;
   /** Anything not delegated is refused before it can run. */
   attempt(fn: string): Promise<never>;
 }
@@ -70,13 +105,23 @@ export function liveConfigFromEnv(env = process.env): LiveConfig | null {
   };
 }
 
+/** Injectable seams so the live request shape is unit-testable offline. */
+export interface LiveDeps {
+  invokeFn?: (opts: InvokeOptions) => Promise<unknown>;
+  ownerDid?: string;
+}
+
 export class LiveRiwaqTerminal3 implements RiwaqTerminal3 {
   readonly mode = "live" as const;
   private ownerClient: T3nClient | null = null;
-  private ownerDidValue: string | null = null;
+  private ownerDidValue: string | null;
   private agentDidValue: string | null = null;
+  private invokeFn: (opts: InvokeOptions) => Promise<unknown>;
 
-  constructor(private cfg: LiveConfig) {}
+  constructor(private cfg: LiveConfig, deps: LiveDeps = {}) {
+    this.invokeFn = deps.invokeFn ?? invoke;
+    this.ownerDidValue = deps.ownerDid ?? null;
+  }
 
   private baseUrl(): string {
     return this.cfg.baseUrl ?? NODE_URLS[this.cfg.env ?? "testnet"];
@@ -100,7 +145,7 @@ export class LiveRiwaqTerminal3 implements RiwaqTerminal3 {
   }
 
   async ownerDid(): Promise<string> {
-    await this.owner();
+    if (!this.ownerDidValue) await this.owner();
     return this.ownerDidValue!;
   }
 
@@ -124,9 +169,9 @@ export class LiveRiwaqTerminal3 implements RiwaqTerminal3 {
     await owner.updateMemberDelegation(grants);
   }
 
-  async check(question: string): Promise<CheckResult> {
+  async check(rules: CheckRules): Promise<CheckResult> {
     assertDelegable("check");
-    const result = await invoke({
+    const result = await this.invokeFn({
       apiKey: this.cfg.agentApiKey,
       baseUrl: this.baseUrl(),
       request: {
@@ -134,11 +179,18 @@ export class LiveRiwaqTerminal3 implements RiwaqTerminal3 {
         contract_version: process.env.RIWAQ_CONTRACT_VERSION ?? "0.1.0",
         function_name: "check",
         pii_did: await this.ownerDid(),
-        input: { question },
+        input: buildCheckInput(rules),
       },
     });
+    const answers: Record<string, boolean> = {};
+    if (result && typeof result === "object") {
+      for (const [k, v] of Object.entries(result as Record<string, unknown>)) {
+        if (typeof v === "boolean") answers[k] = v;
+      }
+    }
     return {
-      answer: Boolean((result as { answer?: unknown }).answer),
+      answer: Object.keys(answers).length > 0 && Object.values(answers).every(Boolean),
+      answers,
       billedTo: "agent",
       mode: "live",
     };
@@ -156,12 +208,18 @@ export class LiveRiwaqTerminal3 implements RiwaqTerminal3 {
  * SIMULATION — no network, no credentials, no real DIDs or credits.
  * Mirrors the documented Terminal 3 semantics so governance is testable.
  */
+/** Fictional vault facts the simulation evaluates rules against. */
+export interface SimulatedVault {
+  kyc_verified?: boolean;
+  age?: number;
+}
+
 export class SimulatedRiwaqTerminal3 implements RiwaqTerminal3 {
   readonly mode = "simulation" as const;
   private granted = false;
   private agentCredits = 5;
 
-  constructor(private vault: Record<string, boolean> = {}) {}
+  constructor(private vault: SimulatedVault = {}) {}
 
   async ownerDid(): Promise<string> {
     return "did:t3n:simulation-owner";
@@ -178,8 +236,9 @@ export class SimulatedRiwaqTerminal3 implements RiwaqTerminal3 {
     this.granted = true;
   }
 
-  async check(question: string): Promise<CheckResult> {
+  async check(rules: CheckRules): Promise<CheckResult> {
     assertDelegable("check");
+    const { rules: clean } = buildCheckInput(rules);
     if (!this.granted) {
       throw Object.assign(
         new Error("Forbidden (function_not_delegated): check not granted"),
@@ -192,8 +251,16 @@ export class SimulatedRiwaqTerminal3 implements RiwaqTerminal3 {
       });
     }
     this.agentCredits -= 1; // the agent pays for its own calls
+    const answers: Record<string, boolean> = {};
+    if (clean.kyc_verified !== undefined) {
+      answers.kyc_verified = (this.vault.kyc_verified ?? false) === clean.kyc_verified;
+    }
+    if (clean.min_age !== undefined) {
+      answers.min_age = (this.vault.age ?? 0) >= clean.min_age;
+    }
     return {
-      answer: this.vault[question] ?? false,
+      answer: Object.values(answers).every(Boolean),
+      answers,
       billedTo: "agent",
       mode: "simulation",
     };
@@ -213,7 +280,7 @@ export class SimulatedRiwaqTerminal3 implements RiwaqTerminal3 {
 }
 
 export function createRiwaqTerminal3(
-  vault: Record<string, boolean> = {},
+  vault: SimulatedVault = {},
 ): RiwaqTerminal3 {
   const cfg = liveConfigFromEnv();
   return cfg ? new LiveRiwaqTerminal3(cfg) : new SimulatedRiwaqTerminal3(vault);
